@@ -77,8 +77,8 @@ Scaling, Tree Search, and the Limits of Fine-Tuning}
 
 \author[\ ]{Aslan Feng}
 
-\date{Columbia Business School REU, Summer 2026 \\
-Mentor: Professor Namkoong}
+\date{University of Chicago Mathematics REU, Summer 2026 \\
+Mentor: Shruti Tewaney}
 
 \begin{document}
 
@@ -89,7 +89,7 @@ quantization, and a fixed per-problem time budget.
 Starting from DeepSeek-Prover-V1.5-RL with whole-proof generation,
 we document a series of experiments whose failures are as informative as their successes.
 Whole-proof sampling reaches 39.8\% pass@1 at 64 samples per problem, then plateaus
-completely: going to 256 samples yields zero additional verified proofs.
+completely: going to 256 samples yields no net gain in verified proofs.
 Adding a BFS tactic search (depth at most 6, width 8) improves the score to 47.1\%,
 but the mechanism is more nuanced than it first appears: of the 21
 problems uniquely solved by the tactic search configuration, only 4 are attributable to tree
@@ -101,9 +101,10 @@ We trace this failure to a distributional mismatch: 98\% of the available
 fine-tuning proofs are single-line tactic closers, while 63\% of the problems
 successfully solved on miniF2F require multi-step proofs.
 Fine-tuning amplified exactly the capability the benchmark does not need.
-The remaining gap to the published 60.2\% reflects a 50\% hard tail of competition
-problems that require proof structures neither strategy can construct, not a
-gap that more samples would close.
+The remaining gap to the published 60.2\% reflects a hard tail of roughly half
+the benchmark---126 of 244 problems, concentrated in but not confined to the
+competition category---that requires proof structures neither strategy can
+construct, not a gap that more samples would close.
 \end{abstract}
 
 \maketitle
@@ -147,8 +148,9 @@ failure mode.
 \emph{Phase 1: scaling whole-proof sampling.}
 Simply generating more independent proof attempts is the obvious first move.
 Doubling the sample budget from 32 to 64 yields a large gain (+15.2 pp),
-but quadrupling it again to 256 yields nothing: all 17 proofs the unverified
-result claimed beyond 64 samples turned out to be verifier false positives.
+but quadrupling it again to 256 yields no net gain: all 17 proofs the
+unverified result claimed beyond 64 samples turned out to be verifier false
+positives.
 The model's sampling distribution appears to ``max out'' on the set of problems
 it can reach by the 64th attempt.
 \emph{Phase 2: BFS tactic search.}
@@ -189,10 +191,21 @@ formalized in Lean 4.
 Each problem provides a complete Lean 4 theorem declaration ending in
 \texttt{:= sorry}, and the task is to replace \texttt{sorry} with a valid proof.
 
-The problems span three main categories: algebra (88 problems, 36\% of the
-test set), number theory (68 problems, 28\%), and competition-style problems
-from AMC/AIME/IMO (80 problems, 33\%), with the remaining 8 problems being
-induction exercises.
+Every miniF2F problem is drawn from a competition, so ``competition'' is not a
+content label in the usual sense.
+The groupings we use throughout are our own rather than official miniF2F
+category tags: we partition the test split by the prefix of each problem's
+miniF2F identifier.
+Three prefixes carry a topic---algebra (\texttt{mathd\_algebra\_*},
+\texttt{algebra\_*}; 88 problems, 36\% of the test set), number theory
+(\texttt{mathd\_numbertheory\_*}, \texttt{numbertheory\_*}; 68 problems, 28\%),
+and induction (\texttt{induction\_*}; 8 problems, 3\%)---while the remaining 80
+problems (33\%) are named only for the contest they came from
+(\texttt{amc12*}, \texttt{aime\_*}, \texttt{imo\_*}).
+We refer to that residual group as \emph{competition}.
+The distinction is therefore one of labeling, not of provenance: an algebra
+problem is also a competition problem, but it was given a topic name, whereas
+the 80 problems in our competition category were not.
 Difficulty varies widely within each category: some algebra problems admit
 one-line \texttt{ring} or \texttt{norm\_num} proofs, while others require
 multi-step inequality arguments using specific Mathlib lemmas.
@@ -358,8 +371,10 @@ sample budget.
 \begin{table}[h]
 \centering
 \caption{Marginal gains from increasing the sample budget. All counts are
-verified (false positives excluded). ``New'' counts problems not proved at
-the previous $k$.}
+verified (false positives excluded). ``New'' is the \emph{net} change in
+verified proofs relative to the previous row. Because the runs are
+independent rather than nested, a net change of zero can still mask problems
+gained and lost in equal number; see the discussion of $k=256$ below.}
 \label{tab:scaling}
 \begin{tabular}{@{}lccr@{}}
 \toprule
@@ -376,8 +391,13 @@ Published ($k \approx 3200$) & 147 & 60.2\% & -- \\
 \end{table}
 
 The pattern is striking.
-Doubling from 32 to 64 samples gains 37 theorems---a large, clean jump.
-Quadrupling to 256 gains exactly zero.
+Doubling from 32 to 64 samples gains 37 theorems on net---a large, clean jump.
+Quadrupling to 256 gains exactly zero on net, but this masks real churn: the
+$k=256$ run proves four problems the $k=64$ run did not and loses four that it
+did, leaving the verified total unchanged.
+Three of the four gains are genuine sampling variance; the fourth,
+\texttt{amc12\_2000\_p6}, was skipped outright in the $k=64$ run
+(\autoref{sec:challenges}) and so had no chance to be proved there.
 The 17 proofs that the unverified $k=256$ result claimed beyond $k=64$
 were all batch-verifier false positives; after re-verification with
 \texttt{lake env lean}, the score is identical to $k=64$.
@@ -446,7 +466,7 @@ Tree search finds them by exploring the space of first tactics
 systematically: even if the model assigns the correct tactic low probability
 in a full-proof context, it surfaces that tactic at depth 1 within 8 attempts.
 
-\textbf{Seventeen problems found by the whole-proof fallback} (average 15.2 tactics, median 16).
+\textbf{Seventeen problems found by the whole-proof fallback} (average 15.2 tactics, median 14).
 These are long, structured proofs: \texttt{have} chains, intermediate
 lemma applications, calculation blocks.
 They were \emph{not} found by tree search and were not found by the
@@ -457,9 +477,15 @@ that required a lucky draw from the model's distribution, and 400
 attempts exceeded the threshold while 256 did not.
 
 This decomposition reveals a confound in interpreting the MCTS result.
-The ``7.3 pp improvement from MCTS'' conflates two contributions:
-roughly 1.6 pp from tree search structure itself, and roughly 7 pp from
-the fallback's larger sample budget.
+The ``7.3 pp improvement from MCTS'' conflates two contributions, and the
+split depends on whether one counts gross or net of the problems MCTS loses.
+Gross, tree structure contributes $4/244 = 1.6$ pp and the fallback's larger
+sample budget contributes $17/244 = 7.0$ pp.
+Net of the 3 problems that $k=256$ solves and MCTS does not, the total is
+$18/244 = 7.3$ pp, of which 1.6 pp is tree structure and the remaining 5.7 pp
+is additional sampling.
+We use the net convention throughout the rest of the paper, since it is the
+one that reconciles with the headline 47.1\% vs.\ 39.8\% comparison.
 To cleanly isolate the tree search contribution, one would need a
 matched $k=400$ whole-proof baseline, which we did not run.
 
@@ -508,8 +534,9 @@ and 65\% with MCTS.
 Algebra problems that the model can solve tend to have short, mechanically
 derivable proofs (\texttt{linarith}, \texttt{ring}, \texttt{nlinarith}),
 and the model finds these quickly.
-The remaining 30 unsolved algebra problems presumably require structured
-arguments that exceed what either strategy can construct.
+The 31 algebra problems that MCTS does not solve---29 of which are solved by
+no configuration at all---presumably require structured arguments that exceed
+what either strategy can construct.
 
 \textbf{Number theory shows anomalous behavior at $k=64$.}
 The pass rate \emph{drops} from 47\% to 43\% between $k=32$ and $k=64$.
@@ -533,9 +560,12 @@ the tree search: they are problems where the correct proof requires
 exactly the right sequence of 2--5 tactics, and tree search finds this
 sequence even though no 256-sample whole-proof attempt ever produced it.
 
-Nevertheless, 71\% of competition problems (57/80) remain unsolved by
-any configuration.
-These 57 problems are the core of the gap to 60.2\%.
+Nevertheless, 57 of the 80 competition problems (71\%) remain unsolved by
+MCTS, and 56 (70\%) are solved by neither MCTS nor $k=256$.
+Pooling every DeepSeek configuration we ran ($k=32$, 64, 256, and MCTS) leaves
+53 competition problems unsolved, and pooling the ByT5 and LoRA runs as well
+leaves 52.
+These problems are the core of the gap to 60.2\%.
 Their proofs require either long structured arguments ($>6$ tactics)
 that exceed BFS depth, or uncommon Mathlib lemmas that the model's
 distribution assigns very low probability to.
@@ -594,12 +624,26 @@ All 41 proofs found by LoRA V2 use one of five single-step closers:
 \texttt{omega}, \texttt{linarith}, \texttt{ring}, \texttt{norm\_num}, or \texttt{rfl}.
 This is \emph{identical} to what the unmodified base model finds greedily
 at $k=1$---the fine-tuned model has effectively regressed to greedy decoding.
-The 15 problems that LoRA V2 fails to prove but the base model solves
-at $k=32$ are all multi-step proofs; the fine-tuned model generates the
-wrong (truncated) proof for each of them.
+Of the 29 problems that the base model solves at $k=32$ but LoRA V2 does not,
+21 have multi-step base-model proofs; for these the fine-tuned model emits a
+single truncated closer in place of the structured argument.
 
 Among the 115 problems solved by the best MCTS configuration, 73 (63\%)
 require proofs with more than one tactic step.
+This is numerically the same count as the 73/97 reported for $k=256$ in
+\autoref{sec:scaling}, but the two are computed independently and their
+agreement is a coincidence rather than a shared quantity: each counts
+multi-step proofs within a different solved set, scored on the proof that
+configuration actually found.
+Two effects nearly cancel.
+MCTS adds 18 problems on net that are overwhelmingly multi-step---16 of the
+17 found by the fallback, and 2 of the 4 found by tree search---but it also
+\emph{shortens} the proofs of problems it shares with $k=256$: on the 94 both
+solve, tree search returns proofs averaging 2.3 tactics against whole-proof
+sampling's 3.8, which drops the multi-step count on that shared set from 70
+to 55.
+The totals are thus $70 + 3 = 73$ out of 97 for $k=256$, and
+$55 + 2 + 16 = 73$ out of 115 for MCTS.
 Fine-tuning suppressed exactly this capability.
 The mismatch between training distribution (98\% single-step) and target
 distribution (63\% multi-step) explains the degradation cleanly.
@@ -638,7 +682,8 @@ sequential (tree search then fallback) approach does not.
 \textbf{The hard tail is structural.}
 Of the 244 test problems, 126 (51.6\%) are solved by neither whole-proof
 sampling nor our MCTS configuration.
-These problems are concentrated in the competition category (57/80 unsolved).
+These problems are concentrated in the competition category: 56 of the 80
+competition problems fall in this set.
 Inspection of their structures suggests two failure modes: proofs longer
 than our BFS depth limit of 6 tactics, and proofs that require highly
 specific Mathlib API calls (\texttt{Nat.Coprime}, \texttt{Int.emod\_emod\_of\_dvd},
@@ -695,6 +740,7 @@ at each BFS node---is a natural direction for future work.
 
 %-----------------------------------------------------------------------
 \section{Implementation Challenges}
+\label{sec:challenges}
 %-----------------------------------------------------------------------
 
 Several engineering issues complicated the evaluation in ways that are worth
@@ -745,13 +791,25 @@ Only batch size 16 (larger, counterintuitively) was stable.
 \textbf{Specific problems that cause silent hangs.}
 Four miniF2F problems (\texttt{numbertheory\_4x3m7y3neq2003},
 \texttt{numbertheory\_x5neqy2p4}, \texttt{amc12\_2000\_p6},
-\texttt{mathd\_numbertheory\_66}) caused \texttt{model.generate} to
-deadlock silently under 4-bit quantization.
-These are problems whose formal statements contain the $\neq$ operator
-formalized in a way that produces unusual token sequences.
-The BF16 model does not hang on these problems.
-We skip these four in generation; they are counted as failures in the
-reported 244-problem totals.
+\texttt{mathd\_numbertheory\_66}) caused \texttt{model.generate} to deadlock
+under 4-bit quantization; the BF16 model does not hang on them.
+Their formal statements contain the $\neq$ operator formalized in a way that
+produces unusual token sequences.
+Because the hang is unrecoverable within a run---the generation call blocks in
+CUDA where the per-problem alarm cannot reach it---these problems were
+pre-marked and skipped rather than attempted.
+The exclusion was applied per run rather than globally, and it is worth stating
+exactly where, since it affects which problems each configuration could
+possibly prove.
+All four were skipped in the $k=64$ run.
+Only \texttt{mathd\_numbertheory\_66} was skipped at $k=256$; the other three
+were attempted there, and \texttt{amc12\_2000\_p6} was proved.
+None were skipped in the $k=32$, MCTS, or LoRA runs, where
+\texttt{mathd\_numbertheory\_66} is proved at $k=32$ and by MCTS.
+Skipped problems are counted as failures, and all four remain in the
+244-problem denominator throughout, so the reported pass rates are not
+inflated by the exclusion---but the $k=64$ row is measured over four fewer
+attempted problems than the others.
 
 %-----------------------------------------------------------------------
 \section{Conclusion}
@@ -759,7 +817,7 @@ reported 244-problem totals.
 
 We evaluated DeepSeek-Prover-V1.5-RL on miniF2F under constrained compute,
 reaching 47.1\% with a tree search and fallback configuration---7.3 percentage
-points above the whole-proof sampling ceiling and 22 pp above the simplest
+points above the whole-proof sampling ceiling and 22.5 pp above the simplest
 baseline.
 The path there was not straightforward, and the obstacles are the
 substance of the result.
@@ -769,7 +827,7 @@ The main findings are:
 \begin{enumerate}
 \item \textbf{Whole-proof sampling saturates by $k=64$.}
 From 32 to 64 samples, the verified score jumps by 15 pp.
-From 64 to 256, it gains nothing.
+From 64 to 256, it gains nothing on net.
 This plateau is real: all 17 proofs the unverified $k=256$ result claimed
 beyond $k=64$ were false positives.
 The model's sampling distribution does not cover the harder half of the
@@ -782,8 +840,8 @@ and 17 come from the larger whole-proof sample budget in the fallback phase
 (400 vs.\ 256 samples).
 Since 3 problems solved by $k=256$ are not solved by MCTS, the net gain is
 $21 - 3 = 18$.
-Pure tree search contributes $\approx$1.6 pp; the remaining $\approx$5.7 pp is
-additional sampling.
+Net of that loss, pure tree search contributes $\approx$1.6 pp and the
+remaining $\approx$5.7 pp is additional sampling.
 
 \item \textbf{Fine-tuning on the wrong distribution actively hurts.}
 When 98\% of training proofs are single-step closers but the target
@@ -810,11 +868,9 @@ competition mathematics.
 \section*{Acknowledgments}
 %-----------------------------------------------------------------------
 
-It is a pleasure to thank Professor Namkoong for guidance throughout this
-project and for detailed feedback that shaped both the analysis and the
-framing reported here.
-Computations were carried out on the CBS Research Grid at Columbia Business
-School.
+It is a pleasure to thank Shruti Tewaney for guidance throughout this project
+and for detailed feedback that shaped both the analysis and the framing
+reported here.
 
 %-----------------------------------------------------------------------
 \clearpage
